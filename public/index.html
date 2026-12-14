@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TRUCOIN</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    color: #fff;
+    background: radial-gradient(#175436, #072617);
+    min-height: 100vh;
+  }
+  header {
+    text-align: center;
+    padding: 12px;
+    background: linear-gradient(#633216, #281206);
+    border-bottom: 3px solid #d4a338;
+  }
+  header h1 { margin: 0; color: #ffd45b; font-size: 30px; }
+  main { max-width: 500px; margin: 12px auto; padding: 0 10px; }
+  .hidden { display: none !important; }
+  .caja {
+    background: #103021;
+    border: 2px solid #d4a338;
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 10px;
+  }
+  select, button {
+    width: 100%;
+    padding: 11px;
+    border-radius: 9px;
+    font-size: 15px;
+    font-weight: bold;
+    border: 2px solid #ffd45b;
+  }
+  select { background: #fff; color: #222; margin: 8px 0 14px; }
+  button {
+    background: linear-gradient(#ffe18a, #d49217);
+    color: #281500;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .marcador { display: flex; gap: 10px; text-align: center; }
+  .marcador div { flex: 1; background: #071b12; border: 1px solid #d4a338; border-radius: 10px; padding: 8px; }
+  .marcador strong { display: block; font-size: 26px; color: #ffd45b; }
+  .cartas { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 95px; align-items: center; }
+  .carta { width: 82px; border-radius: 7px; background: #fff; box-shadow: 0 4px 8px #0008; }
+  .reverso { width: 46px; }
+  .mi-carta { cursor: pointer; }
+  .mi-carta:hover { transform: translateY(-6px); }
+  #mensaje { text-align: center; color: #ffe599; font-weight: bold; margin: 8px 0; }
+  .grid-btn { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+  .verde { background: linear-gradient(#55d66a, #16832c); color: #fff; }
+  .rojo { background: linear-gradient(#e66b57, #a82720); color: #fff; }
+  #error { text-align: center; color: #ff9988; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>TRUCOIN</h1>
+</header>
+
+<main>
+  <section id="inicio" class="caja">
+    <label for="objetivo">¿A cuántos puntos?</label>
+    <select id="objetivo">
+      <option value="15">15 puntos (Sin Flor)</option>
+      <option value="30">30 puntos (Con Flor)</option>
+    </select>
+    <button onclick="nuevaPartida()">COMENZAR PARTIDA</button>
+  </section>
+
+  <section id="juego" class="hidden">
+    <div class="caja">
+      <div class="marcador">
+        <div>NOS<strong id="ptsJugador">0</strong></div>
+        <div>ELLOS<strong id="ptsBot">0</strong></div>
+      </div>
+      <div id="infoExtra" style="text-align:center;font-size:13px;color:#f5deb3;margin-top:8px;"></div>
+    </div>
+
+    <div class="caja">
+      <div id="cartasBot" class="cartas"></div>
+      <div id="mensaje">...</div>
+      <div id="cartasJugadas" class="cartas"></div>
+      <div id="misCartas" class="cartas"></div>
+    </div>
+
+    <div id="panelRespuesta" class="caja hidden">
+      <div id="tituloResp" style="text-align:center;font-weight:bold;margin-bottom:8px;"></div>
+      <div class="grid-btn">
+        <button class="verde" onclick="responder(true)">QUIERO</button>
+        <button class="rojo" onclick="responder(false)">NO QUIERO</button>
+      </div>
+    </div>
+
+    <div class="caja">
+      <div class="grid-btn">
+        <button id="btnEnvido" onclick="cantar('envido')">ENVIDO</button>
+        <button id="btnTruco" onclick="cantar('truco')">TRUCO</button>
+        <button id="btnFlor" class="verde hidden" onclick="cantar('flor')">FLOR</button>
+        <button class="rojo" onclick="irseAlMazo()">MAZO</button>
+      </div>
+      <div class="grid-btn">
+        <button id="btnSiguiente" onclick="siguiente()">SIGUIENTE MANO</button>
+        <button onclick="salir()">INICIO</button>
+      </div>
+    </div>
+  </section>
+
+  <p id="error"></p>
+</main>
+
+<script>
+let partida = null;
+const REVERSO = "https://raw.githubusercontent.com/gjenkins20/spanish-playing-cards-svg/main/card_back.svg";
+
+async function api(url, body) {
+  document.getElementById("error").textContent = "";
+  const res = await fetch(url, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Error");
+  return data;
+}
+
+async function nuevaPartida() {
+  try {
+    const objetivo = Number(document.getElementById("objetivo").value);
+    partida = await api("/api/partida/nueva", { objetivo });
+    document.getElementById("inicio").classList.add("hidden");
+    document.getElementById("juego").classList.remove("hidden");
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+  }
+}
+
+function render() {
+  if (!partida) return;
+  document.getElementById("ptsJugador").textContent = partida.puntosJugador;
+  document.getElementById("ptsBot").textContent = partida.puntosBot;
+
+  const niveles = ["", "1 pt", "Truco (2 pts)", "Retruco (3 pts)", "Vale 4 (4 pts)"];
+  document.getElementById("infoExtra").textContent =
+    `A ${partida.objetivo} pts · ${niveles[partida.trucoNivel] || "1 pt"}`;
+  document.getElementById("mensaje").textContent = partida.mensaje;
+
+  const botEl = document.getElementById("cartasBot");
+  botEl.innerHTML = "";
+  for (let i = 0; i < partida.cartasBotRestantes; i++) {
+    const img = document.createElement("img");
+    img.src = REVERSO;
+    img.className = "carta reverso";
+    botEl.appendChild(img);
+  }
+
+  const jugadasEl = document.getElementById("cartasJugadas");
+  jugadasEl.innerHTML = "";
+  (partida.cartasJugadas || []).forEach(j => {
+    const img = document.createElement("img");
+    img.src = j.carta.imagen;
+    img.alt = `${j.carta.numero} de ${j.carta.palo}`;
+    img.className = "carta";
+    jugadasEl.appendChild(img);
+  });
+
+  const manoEl = document.getElementById("misCartas");
+  manoEl.innerHTML = "";
+  (partida.cartas || []).forEach(c => {
+    const img = document.createElement("img");
+    img.src = c.imagen;
+    img.alt = `${c.numero} de ${c.palo}`;
+    img.className = "carta mi-carta";
+    img.onclick = () => jugarCarta(c.id);
+    manoEl.appendChild(img);
+  });
+
+  const respEl = document.getElementById("panelRespuesta");
+  if (partida.cantoPendiente && !partida.manoTerminada) {
+    document.getElementById("tituloResp").textContent = `¡TE CANTARON ${partida.cantoPendiente.toUpperCase()}!`;
+    respEl.classList.remove("hidden");
+  } else {
+    respEl.classList.add("hidden");
+  }
+
+  const btnTruco = document.getElementById("btnTruco");
+  const textosTruco = ["", "TRUCO", "RETRUCO", "VALE CUATRO", "VALE CUATRO"];
+  btnTruco.textContent = textosTruco[partida.trucoNivel] || "TRUCO";
+
+  const bloqueado = partida.manoTerminada || partida.partidaTerminada || Boolean(partida.cantoPendiente);
+  document.getElementById("btnEnvido").disabled = bloqueado || partida.envidoCantado || (partida.bazas && partida.bazas.length > 0);
+  btnTruco.disabled = bloqueado || partida.trucoNivel >= 4;
+
+  const btnFlor = document.getElementById("btnFlor");
+  if (partida.florHabilitada && partida.florPendiente && partida.tieneFlor && !partida.manoTerminada) {
+    btnFlor.classList.remove("hidden");
+  } else {
+    btnFlor.classList.add("hidden");
+  }
+
+  document.getElementById("btnSiguiente").textContent =
+    partida.partidaTerminada ? "NUEVA PARTIDA" : "SIGUIENTE MANO";
+}
+
+async function jugarCarta(cartaId) {
+  try {
+    partida = await api(`/api/partida/${partida.id}/jugar`, { cartaId });
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+  }
+}
+
+async function cantar(tipo) {
+  try {
+    partida = await api(`/api/partida/${partida.id}/${tipo}`, {});
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+  }
+}
+
+async function responder(acepta) {
+  try {
+    partida = await api(`/api/partida/${partida.id}/responder`, { acepta });
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+  }
+}
+
+async function irseAlMazo() {
+  try {
+    partida = await api(`/api/partida/${partida.id}/mazo`, {});
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+  }
+}
+
+async function siguiente() {
+  try {
+    if (partida.partidaTerminada) return nuevaPartida();
+    partida = await api(`/api/partida/${partida.id}/siguiente-mano`, {});
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+  }
+}
+
+function salir() {
+  partida = null;
+  document.getElementById("juego").classList.add("hidden");
+  document.getElementById("inicio").classList.remove("hidden");
+}
+</script>
+</body>
+  </html>
+  
